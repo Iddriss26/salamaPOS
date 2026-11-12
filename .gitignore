@@ -1,0 +1,52 @@
+# ---- Secrets: never commit these ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+key.properties
+secrets/
+credentials*.json
+service-account*.json
+
+# ---- Python / Django ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+staticfiles/
+media/
+
+# ---- Flutter / Dart ----
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+build/
+*.g.dart.bak
+local.properties
+.gradle/
+.cxx/
+
+# ---- Local databases and backups (on your own machine only) ----
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*.sql.gz
+backups/
+
+# ---- Editors and system files ----
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+desktop.ini
