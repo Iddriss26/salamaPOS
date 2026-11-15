@@ -1,0 +1,105 @@
+"""Shops (businesses) and the people who work in them.
+
+Decision 19: many shops share one database, so every user belongs to exactly
+one Business. Only the platform admin (the SalamaPOS operator) belongs to
+none. Login is by phone number (see core/phone.py). Shop roles and
+permissions use our own named permission flags, which come in a later step.
+Django's built-in groups and permissions tables exist but are never used for
+shop roles.
+"""
+from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
+from django.contrib.auth.models import PermissionsMixin
+from django.db import models
+from django.db.models import Q
+
+from core.models import BaseModel
+from core.phone import ENABLED_REGIONS, InvalidPhoneNumber, normalize_phone
+
+DEFAULT_REGION = ENABLED_REGIONS[0]
+
+
+class Business(BaseModel):
+    """One shop. Every shop-owned record will point back to a Business."""
+
+    name = models.CharField(max_length=200)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        verbose_name_plural = "businesses"
+
+    def __str__(self):
+        return self.name
+
+
+class UserManager(BaseUserManager):
+    def get_by_natural_key(self, phone_number):
+        """Find a user from a typed number such as 0788 888 888."""
+        try:
+            stored = normalize_phone(DEFAULT_REGION, phone_number)
+        except InvalidPhoneNumber:
+            raise self.model.DoesNotExist from None
+        return self.get(phone_number=stored)
+
+    def create_user(self, phone_number, password=None, region=DEFAULT_REGION, **extra_fields):
+        """Create a user. The number is typed the local way and checked first."""
+        stored = normalize_phone(region, phone_number)
+        user = self.model(phone_number=stored, **extra_fields)
+        user.set_password(password)
+        user.save(using=self._db)
+        return user
+
+    def create_superuser(self, phone_number, password=None, **extra_fields):
+        """Create a platform admin: no shop, no shop role."""
+        extra_fields.setdefault("is_staff", True)
+        extra_fields.setdefault("is_superuser", True)
+        if extra_fields["is_staff"] is not True or extra_fields["is_superuser"] is not True:
+            raise ValueError("A platform admin must have is_staff and is_superuser set.")
+        return self.create_user(phone_number, password, **extra_fields)
+
+
+class User(BaseModel, AbstractBaseUser, PermissionsMixin):
+    """A person who logs in with a phone number."""
+
+    class Role(models.TextChoices):
+        OWNER = "owner", "Owner"
+        MANAGER = "manager", "Manager"
+
+    # Stored as E.164, for example +255788888888. Unique across the system.
+    phone_number = models.CharField(max_length=16, unique=True)
+    full_name = models.CharField(max_length=150)
+    business = models.ForeignKey(
+        Business,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="users",
+    )
+    role = models.CharField(max_length=10, choices=Role.choices, blank=True, default="")
+    is_active = models.BooleanField(default=True)
+    is_staff = models.BooleanField(default=False)
+    # Empty until the SMS code is confirmed. Empty means "not verified".
+    phone_verified_at = models.DateTimeField(null=True, blank=True)
+
+    objects = UserManager()
+
+    USERNAME_FIELD = "phone_number"
+    REQUIRED_FIELDS = ["full_name"]
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["business"],
+                condition=Q(role="owner"),
+                name="one_owner_per_business",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(business__isnull=True, role="")
+                    | Q(business__isnull=False, role__in=["owner", "manager"])
+                ),
+                name="user_role_matches_business",
+            ),
+        ]
+
+    def __str__(self):
+        return self.full_name
