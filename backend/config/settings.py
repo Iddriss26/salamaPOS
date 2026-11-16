@@ -20,6 +20,16 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 load_dotenv(BASE_DIR / '.env')
 
+# Safety: test-only database credentials must never exist in a real
+# environment. If they do, refuse to start (see config/settings_test.py).
+if os.environ.get('TEST_DB_USER') or os.environ.get('TEST_DB_PASSWORD'):
+    from django.core.exceptions import ImproperlyConfigured
+
+    raise ImproperlyConfigured(
+        'Test database credentials were found in the environment. '
+        'Remove the TEST_DB_* settings from this environment.'
+    )
+
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
