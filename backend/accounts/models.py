@@ -12,6 +12,7 @@ from django.contrib.auth.models import PermissionsMixin
 from django.db import models
 from django.db.models import Q
 
+from accounts.permissions import is_grantable
 from core.models import BaseModel
 from core.phone import ENABLED_REGIONS, InvalidPhoneNumber, normalize_phone
 
@@ -103,3 +104,38 @@ class User(BaseModel, AbstractBaseUser, PermissionsMixin):
 
     def __str__(self):
         return self.full_name
+    
+    
+class PermissionGrant(BaseModel):
+    """One row means: this user holds this permission (Decision 9, Option B).
+
+    created_at is when the permission was granted. Revoking a permission
+    deletes the row; the history of who held what comes from the audit trail.
+    The master list of names lives in accounts/permissions.py.
+    """
+
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="permission_grants"
+    )
+    permission = models.CharField(max_length=64)
+    granted_by = models.ForeignKey(
+        User, on_delete=models.PROTECT, related_name="permission_grants_given"
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "permission"],
+                name="one_grant_per_user_permission",
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        # The database cannot check names against our master list, so we do.
+        # is_grantable raises UnknownPermission for a name that is not listed.
+        if not is_grantable(self.permission):
+            raise ValueError("Owner-only permissions can never be granted.")
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.permission} for {self.user_id}"    
