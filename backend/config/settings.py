@@ -150,3 +150,12 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # Our own user model: login is by phone number (see accounts/models.py).
 AUTH_USER_MODEL = 'accounts.User'
+
+
+# Decision 8: Argon2 hashes all new passwords. PBKDF2 stays in the list so a
+# password saved with Django's old default still works, and is upgraded to
+# Argon2 the next time its owner logs in.
+PASSWORD_HASHERS = [
+    'django.contrib.auth.hashers.Argon2PasswordHasher',
+    'django.contrib.auth.hashers.PBKDF2PasswordHasher',
+]
