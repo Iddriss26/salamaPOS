@@ -139,3 +139,93 @@ class PermissionGrant(BaseModel):
 
     def __str__(self):
         return f"{self.permission} for {self.user_id}"    
+    
+    
+    
+class Device(BaseModel):
+    """One installation of the app, belonging to a shop (Decision 8).
+
+    A device belongs to the shop, not to a person: any active user of the shop
+    may log in on an authorized device. Logging out never changes a device's
+    status. Devices are never deleted (a rule kept by our services).
+
+    authorized_via records how a device became authorized. authorized_by is
+    empty when the system authorized it automatically (first_device).
+    The database allows only one first_device per shop, so only the first
+    device a shop ever registers can be authorized automatically.
+    """
+
+    class Platform(models.TextChoices):
+        ANDROID = "android", "Android"
+        WINDOWS = "windows", "Windows"
+        WEB = "web", "Web"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending approval"
+        AUTHORIZED = "authorized", "Authorized"
+        DEACTIVATED = "deactivated", "Deactivated"
+
+    class AuthorizedVia(models.TextChoices):
+        FIRST_DEVICE = "first_device", "First device (automatic)"
+        OWNER_APPROVAL = "owner_approval", "Approved by the owner"
+        PLATFORM_ADMIN = "platform_admin", "Authorized by the platform admin"
+
+    business = models.ForeignKey(
+        Business, on_delete=models.PROTECT, related_name="devices"
+    )
+    name = models.CharField(max_length=100)
+    platform = models.CharField(max_length=10, choices=Platform.choices)
+    status = models.CharField(
+        max_length=12, choices=Status.choices, default=Status.PENDING
+    )
+    registered_by = models.ForeignKey(
+        User, on_delete=models.PROTECT, related_name="devices_registered"
+    )
+    authorized_at = models.DateTimeField(null=True, blank=True)
+    authorized_by = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="devices_authorized",
+    )
+    authorized_via = models.CharField(
+        max_length=16, choices=AuthorizedVia.choices, blank=True, default=""
+    )
+    deactivated_at = models.DateTimeField(null=True, blank=True)
+    deactivated_by = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="devices_deactivated",
+    )
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(status__in=["pending", "authorized", "deactivated"]),
+                name="device_status_is_valid",
+            ),
+            models.CheckConstraint(
+                condition=~Q(status="pending") | Q(
+                    authorized_at__isnull=True,
+                    authorized_via="",
+                    deactivated_at__isnull=True,
+                ),
+                name="device_pending_has_no_authorization",
+            ),
+            models.CheckConstraint(
+                condition=~Q(status="authorized") | (
+                    Q(authorized_at__isnull=False) & ~Q(authorized_via="")
+                ),
+                name="device_authorized_has_proof",
+            ),
+            models.CheckConstraint(
+                condition=~Q(status="deactivated") | Q(deactivated_at__isnull=False),
+                name="device_deactivated_has_time",
+            ),
+            models.UniqueConstraint(
+                fields=["business"],
+                condition=Q(authorized_via="first_device"),
+                name="one_first_device_per_business",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.status})"    
