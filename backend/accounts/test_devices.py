@@ -21,6 +21,8 @@ class DeviceDefinitionTests(SimpleTestCase):
                 "device_authorized_has_proof",
                 "device_deactivated_has_time",
                 "one_first_device_per_business",
+                "device_pairing_code_has_expiry",
+                "device_pairing_code_only_when_pending",
             },
         )
 

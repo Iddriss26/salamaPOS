@@ -195,6 +195,12 @@ class Device(BaseModel):
         related_name="devices_deactivated",
     )
     last_seen_at = models.DateTimeField(null=True, blank=True)
+    # Pairing code (Step 56): a keyed fingerprint of the 6-digit code shown on a
+    # pending device, when it stops working, and how many wrong tries so far.
+    # The code itself is never stored.
+    pairing_code_hash = models.CharField(max_length=64, blank=True, default="")
+    pairing_code_expires_at = models.DateTimeField(null=True, blank=True)
+    pairing_attempts = models.PositiveSmallIntegerField(default=0)
 
     class Meta:
         constraints = [
@@ -224,6 +230,14 @@ class Device(BaseModel):
                 fields=["business"],
                 condition=Q(authorized_via="first_device"),
                 name="one_first_device_per_business",
+            ),
+            models.CheckConstraint(
+                condition=Q(pairing_code_hash="") | Q(pairing_code_expires_at__isnull=False),
+                name="device_pairing_code_has_expiry",
+            ),
+            models.CheckConstraint(
+                condition=Q(status="pending") | Q(pairing_code_hash=""),
+                name="device_pairing_code_only_when_pending",
             ),
         ]
 
