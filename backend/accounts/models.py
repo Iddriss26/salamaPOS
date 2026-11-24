@@ -80,6 +80,11 @@ class User(BaseModel, AbstractBaseUser, PermissionsMixin):
     is_staff = models.BooleanField(default=False)
     # Empty until the SMS code is confirmed. Empty means "not verified".
     phone_verified_at = models.DateTimeField(null=True, blank=True)
+    # Re-entering the password while logged in (used for sensitive actions such
+    # as approving a device): wrong tries in a row, and when the check is locked
+    # until. These are NOT for login itself, which gets its own protection.
+    password_check_failures = models.PositiveSmallIntegerField(default=0)
+    password_check_locked_until = models.DateTimeField(null=True, blank=True)
 
     objects = UserManager()
 
