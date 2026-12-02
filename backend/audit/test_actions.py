@@ -33,12 +33,17 @@ class AuditActionRegistryTests(SimpleTestCase):
         self.assertEqual(
             REASON_REQUIRED_NAMES,
             {
-                "device.rejected", "device.deactivated", "device.reactivated",
+                "device.rejected", "device.reactivated",
                 "device.recovered_by_platform_admin",
                 "user.deactivated", "user.reactivated",
                 "business.suspended", "business.reactivated",
             },
         )
+
+    def test_deactivating_a_device_does_not_require_a_reason(self):
+        self.assertNotIn("device.deactivated", REASON_REQUIRED_NAMES)
+        self.assertIn("device.deactivated", LOG_DENIED_NAMES)
+        self.assertEqual(len(REASON_REQUIRED_NAMES), 7)
 
     def test_denied_attempts_are_logged_only_for_the_sensitive_actions(self):
         self.assertEqual(

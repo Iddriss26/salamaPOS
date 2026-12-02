@@ -30,7 +30,7 @@ ACTIONS = (
     AuditAction("device.registered", "A device was registered for the shop"),
     AuditAction("device.authorized", "A device was authorized", log_denied=True),
     AuditAction("device.rejected", "A pending device was rejected", reason_required=True, log_denied=True),
-    AuditAction("device.deactivated", "A device was deactivated", reason_required=True, log_denied=True),
+    AuditAction("device.deactivated", "A device was deactivated", log_denied=True),
     AuditAction("device.reactivated", "A deactivated device was reactivated", reason_required=True, log_denied=True),
     AuditAction("device.recovered_by_platform_admin", "The platform admin restored device access", reason_required=True, log_denied=True),
     AuditAction("auth.login", "A login attempt", log_denied=True),

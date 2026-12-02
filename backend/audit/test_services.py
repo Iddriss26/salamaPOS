@@ -97,19 +97,19 @@ class AuditServiceTests(TestCase):
             with self.subTest(reason=reason):
                 with self.assertRaises(ReasonRequired):
                     record(
-                        action="device.deactivated", actor=self.owner,
+                        action="device.rejected", actor=self.owner,
                         device=self.device, reason=reason,
                     )
         self.assertEqual(AuditEntry.objects.count(), 0)
         entry = record(
-            action="device.deactivated", actor=self.owner,
+            action="device.rejected", actor=self.owner,
             device=self.device, reason="Phone was lost",
         )
         self.assertEqual(entry.reason, "Phone was lost")
 
     def test_a_reason_is_trimmed(self):
         entry = record(
-            action="device.deactivated", actor=self.owner,
+            action="device.rejected", actor=self.owner,
             device=self.device, reason="  Phone was lost  ",
         )
         self.assertEqual(entry.reason, "Phone was lost")
