@@ -60,6 +60,7 @@ INSTALLED_APPS = [
     'core',
     'accounts',
     'audit',
+    'rest_framework',
 ]
 
 MIDDLEWARE = [
