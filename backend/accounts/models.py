@@ -248,3 +248,35 @@ class Device(BaseModel):
 
     def __str__(self):
         return f"{self.name} ({self.status})"    
+    
+    
+
+
+class AuthToken(BaseModel):
+    """One login token handed to the app (Decision: database tokens).
+
+    Only a SHA-256 fingerprint of the token is stored, never the token. The
+    device_id is what the app claimed at login. It is NOT a link to Device,
+    because a brand-new device has no Device row yet. The server looks the
+    device up from the database on every request, so the access level always
+    follows the device's current status and is never stored here.
+    """
+
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="auth_tokens"
+    )
+    token_hash = models.CharField(max_length=64, unique=True)
+    device_id = models.UUIDField()
+    expires_at = models.DateTimeField()
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(token_hash__regex=r"^[0-9a-f]{64}$"),
+                name="auth_token_hash_is_sha256_hex",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Login token for user {self.user_id}"    
