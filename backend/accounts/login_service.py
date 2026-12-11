@@ -201,6 +201,26 @@ def _why_not_allowed(user):
     return None
 
 
+def access_for_device(user, device):
+    """The access level this person gets on this device.
+
+    Returns ACCESS_FULL, ACCESS_SETUP, or None if the device may not be used.
+    device is the Device row from the database, or None if the device is not
+    registered yet. Login and every later request use this one function, so
+    they can never disagree.
+    """
+    if device is None:
+        return ACCESS_SETUP
+    if (
+        device.business_id != user.business_id
+        or device.status == Device.Status.DEACTIVATED
+    ):
+        return None
+    if device.status == Device.Status.AUTHORIZED:
+        return ACCESS_FULL
+    return ACCESS_SETUP
+
+
 def login(region, typed_phone, password, device_id, now=None):
     """Log a person in. Returns a LoginResult, or raises.
 
@@ -219,17 +239,10 @@ def login(region, typed_phone, password, device_id, now=None):
         raise LoginRefused()
 
     device = Device.objects.filter(pk=device_id).first()
-    if device is not None and (
-        device.business_id != user.business_id
-        or device.status == Device.Status.DEACTIVATED
-    ):
+    access = access_for_device(user, device)
+    if access is None:
         _record_refusal(user, "device_not_allowed")
         raise LoginDeviceNotAllowed()
-
-    if device is not None and device.status == Device.Status.AUTHORIZED:
-        access = ACCESS_FULL
-    else:
-        access = ACCESS_SETUP
 
     try:
         with transaction.atomic():
