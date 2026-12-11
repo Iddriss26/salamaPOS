@@ -85,6 +85,11 @@ class User(BaseModel, AbstractBaseUser, PermissionsMixin):
     # until. These are NOT for login itself, which gets its own protection.
     password_check_failures = models.PositiveSmallIntegerField(default=0)
     password_check_locked_until = models.DateTimeField(null=True, blank=True)
+    # Login itself: wrong passwords in a row at login, and when login is locked
+    # until. Separate from the two fields above, so wrong logins by a stranger
+    # cannot also stop an owner from approving a device.
+    login_failures = models.PositiveSmallIntegerField(default=0)
+    login_locked_until = models.DateTimeField(null=True, blank=True)
 
     objects = UserManager()
 
