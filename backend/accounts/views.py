@@ -30,12 +30,14 @@ from rest_framework.decorators import (
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from accounts.api_permissions import HasSetupOrFullAccess
 from accounts.login_service import (
     InvalidLoginDevice,
     LoginDeviceNotAllowed,
     LoginLocked,
     LoginRefused,
     login,
+    logout,
 )
 from core.phone import InvalidPhoneNumber
 
@@ -97,3 +99,17 @@ def login_view(request):
         status=status.HTTP_200_OK,
         headers={"Cache-Control": "no-store"},
     )
+
+
+@api_view(["POST"])
+@permission_classes([HasSetupOrFullAccess])
+def logout_view(request):
+    """POST /api/auth/logout/ (piece 2d-3): cancel the token of this request.
+
+    Only a person with a valid token gets in (the project's default
+    authentication), and a setup-access device may log out too. 401 for no
+    token, a wrong token, an expired token or one already cancelled. Other
+    tokens of the same person are not touched. The reply is 204, with no body.
+    """
+    logout(request.auth.token, request.auth.device)
+    return Response(status=status.HTTP_204_NO_CONTENT)

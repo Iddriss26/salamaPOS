@@ -53,7 +53,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from accounts.models import Device, User
-from accounts.tokens import TokenNotAllowed, issue_token
+from accounts.tokens import TokenNotAllowed, issue_token, revoke_token
 from audit.services import record, record_denied
 from core.phone import normalize_phone
 
@@ -261,3 +261,27 @@ def login(region, typed_phone, password, device_id, now=None):
     return LoginResult(
         raw_token=raw_token, token=token, user=user, device=device, access=access,
     )
+    
+
+def logout(token, device=None, now=None):
+    """Log out: cancel this one token and record it, in one transaction.
+
+    token is the AuthToken row of the request. device is the Device row, or
+    None for a device not registered yet. Other tokens of the same person are
+    not touched.
+
+    Returns True if the token was cancelled now. Returns False, and writes no
+    record, if it was already cancelled ("no change means no audit record").
+    If the record cannot be written, the cancellation is undone and the error
+    is raised, so a cancelled token never exists without its record.
+    """
+    with transaction.atomic():
+        if not revoke_token(token, now=now):
+            return False
+        record(
+            action="auth.logout",
+            actor=token.user,
+            business=token.user.business,
+            device=device,
+        )
+    return True    
