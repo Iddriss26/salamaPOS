@@ -17,7 +17,12 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path
 
-from accounts.device_views import pairing_code_view, register_device_view
+from accounts.device_views import (
+    approve_device_view,
+    pairing_code_view,
+    register_device_view,
+    reject_device_view,
+)
 from accounts.views import login_view, logout_view
 from core.views import ping
 
@@ -28,4 +33,6 @@ urlpatterns = [
     path('api/auth/logout/', logout_view),
     path('api/devices/register/', register_device_view),
     path('api/devices/<str:device_id>/pairing-code/', pairing_code_view),
+    path('api/devices/<str:device_id>/approve/', approve_device_view),
+    path('api/devices/<str:device_id>/reject/', reject_device_view),
 ]

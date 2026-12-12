@@ -27,14 +27,45 @@ POST /api/devices/<device_id>/pairing-code/ (piece 2e-2)
   403  one answer for every reason: the device is not registered by this
        person, is not pending, is not in this shop, or the request does not
        come from that same device. The reply never says which.
+
+POST /api/devices/<device_id>/approve/ (piece 2e-3)
+  Full access only. The owner approves a pending device with the pairing code
+  shown on it AND their own password. The person and the approving phone come
+  from the verified token, never from the body.
+  200  the device, now authorized.
+  400  bad device id, or the code or password is missing or not text.
+  401  no valid token. 403 also covers a setup-access phone.
+  403  not allowed ("This request is not allowed."), a wrong pairing code, or a
+       wrong password. 403 and not 401, so the app does not think the login
+       ran out.
+  404  not a pending device of this shop (one answer, also for another shop's).
+  429  too many wrong passwords. Retry-After says how long to wait.
+
+POST /api/devices/<device_id>/reject/ (piece 2e-3)
+  Full access only. The owner rejects a pending device, with a written reason.
+  200  the device, now deactivated.
+  400  bad device id, or the reason is missing, not text, empty or too long.
+  401, 403, 404  as for approve.
 """
+import math
 import uuid
 
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
-from accounts.api_permissions import HasSetupOrFullAccess
+from accounts.api_permissions import HasFullAccess, HasSetupOrFullAccess
+from accounts.device_approval import (
+    ApprovalLocked,
+    ApprovalNotAllowed,
+    InvalidApprovalTarget,
+    InvalidReason,
+    WrongPairingCode,
+    WrongPassword,
+    approve_device,
+    reject_device,
+)
 from accounts.device_services import (
     DeviceActorNotAllowed,
     DeviceIdTaken,
@@ -45,10 +76,12 @@ from accounts.pairing import PairingNotAllowed, issue_pairing_code
 
 BAD_REQUEST = "Send device_id, name and platform as text."
 CANNOT_PAIR = "This device cannot be paired by you."
+APPROVE_BAD_REQUEST = "Send pairing_code and password as text."
+REJECT_BAD_REQUEST = "Send reason as text."
 
 
-def _error(message, http_status):
-    return Response({"detail": message}, status=http_status)
+def _error(message, http_status, headers=None):
+    return Response({"detail": message}, status=http_status, headers=headers)
 
 
 def _device_body(device):
@@ -122,3 +155,77 @@ def pairing_code_view(request, device_id):
         status=status.HTTP_200_OK,
         headers={"Cache-Control": "no-store"},
     )
+
+
+def _is_text(*values):
+    return all(isinstance(value, str) for value in values)
+
+
+@api_view(["POST"])
+@permission_classes([HasFullAccess])
+def approve_device_view(request, device_id):
+    try:
+        target_id = uuid.UUID(device_id)
+    except ValueError:
+        return _error("The device id must be a UUID.", status.HTTP_400_BAD_REQUEST)
+
+    data = request.data
+    if not isinstance(data, dict):
+        return _error(APPROVE_BAD_REQUEST, status.HTTP_400_BAD_REQUEST)
+    pairing_code = data.get("pairing_code")
+    password = data.get("password")
+    if not _is_text(pairing_code, password) or not pairing_code or not password:
+        return _error(APPROVE_BAD_REQUEST, status.HTTP_400_BAD_REQUEST)
+
+    # The person and the approving phone come from the verified token.
+    try:
+        device = approve_device(
+            actor=request.user,
+            approving_device=request.auth.device,
+            device_id=target_id,
+            pairing_code=pairing_code,
+            password=password,
+        )
+    except ApprovalLocked as error:
+        wait = (error.locked_until - timezone.now()).total_seconds()
+        seconds = max(1, math.ceil(wait))
+        return _error(
+            str(error),
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={"Retry-After": str(seconds)},
+        )
+    except (ApprovalNotAllowed, WrongPairingCode, WrongPassword) as error:
+        return _error(str(error), status.HTTP_403_FORBIDDEN)
+    except InvalidApprovalTarget as error:
+        return _error(str(error), status.HTTP_404_NOT_FOUND)
+
+    return Response(_device_body(device), status=status.HTTP_200_OK)
+
+
+@api_view(["POST"])
+@permission_classes([HasFullAccess])
+def reject_device_view(request, device_id):
+    try:
+        target_id = uuid.UUID(device_id)
+    except ValueError:
+        return _error("The device id must be a UUID.", status.HTTP_400_BAD_REQUEST)
+
+    data = request.data
+    if not isinstance(data, dict) or not _is_text(data.get("reason")):
+        return _error(REJECT_BAD_REQUEST, status.HTTP_400_BAD_REQUEST)
+
+    try:
+        device = reject_device(
+            actor=request.user,
+            approving_device=request.auth.device,
+            device_id=target_id,
+            reason=data["reason"],
+        )
+    except InvalidReason as error:
+        return _error(str(error), status.HTTP_400_BAD_REQUEST)
+    except ApprovalNotAllowed as error:
+        return _error(str(error), status.HTTP_403_FORBIDDEN)
+    except InvalidApprovalTarget as error:
+        return _error(str(error), status.HTTP_404_NOT_FOUND)
+
+    return Response(_device_body(device), status=status.HTTP_200_OK)
