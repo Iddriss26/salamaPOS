@@ -66,7 +66,26 @@ POST /api/devices/<device_id>/reactivate/ (piece 2e-4)
   it can never be reactivated.
   200  the device, now authorized.
   400, 401, 403, 404, 429  as for deactivate (the reason is required here).
+  
+  
+GET /api/devices/ (piece 2e-5)
+  Full access only, and only the owner (devices.manage). Lists every device of
+  the caller's shop, newest first. Pairing-code fields are never shown.
+  200  {"devices": [...]}
+  401  no valid token. 403  not the owner, or a setup-access phone.
+
+GET /api/devices/<device_id>/ (piece 2e-5)
+  Setup or full access. A phone may always look at ITSELF (this is how a new
+  phone finds out whether it has been approved). The owner on a full-access
+  phone may look at any device of the shop.
+  200  {"device": {...}}
+  400  the device id in the address is not a UUID.
+  401  no valid token.
+  404  one answer for every other case: no such device, another shop's device,
+       or a device this caller may not look at. The reply never says which.
 """
+
+
 import math
 import uuid
 
@@ -75,7 +94,9 @@ from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from accounts.access import has_permission
 from accounts.api_permissions import HasFullAccess, HasSetupOrFullAccess
+from accounts.login_service import ACCESS_FULL
 from accounts.device_approval import (
     ApprovalLocked,
     ApprovalNotAllowed,
@@ -97,6 +118,7 @@ from accounts.device_services import (
     InvalidDeviceDetails,
     register_device,
 )
+from accounts.models import Device
 from accounts.pairing import PairingNotAllowed, issue_pairing_code
 
 BAD_REQUEST = "Send device_id, name and platform as text."
@@ -105,6 +127,8 @@ APPROVE_BAD_REQUEST = "Send pairing_code and password as text."
 REJECT_BAD_REQUEST = "Send reason as text."
 PASSWORD_BAD_REQUEST = "Send password as text."
 REACTIVATE_BAD_REQUEST = "Send password and reason as text."
+NOT_ALLOWED = "This request is not allowed."
+NO_SUCH_DEVICE = "This device cannot be found."
 
 
 def _error(message, http_status, headers=None):
@@ -344,3 +368,57 @@ def reactivate_device_view(request, device_id):
         return _lifecycle_error(error)
 
     return Response(_device_body(device), status=status.HTTP_200_OK)
+
+def _device_detail(device):
+    """What the app may know about a device. No pairing-code fields, ever."""
+    return {
+        "id": device.id,
+        "name": device.name,
+        "platform": device.platform,
+        "status": device.status,
+        "authorized_via": device.authorized_via,
+        "authorized_at": device.authorized_at,
+        "deactivated_at": device.deactivated_at,
+        "created_at": device.created_at,
+    }
+
+
+@api_view(["GET"])
+@permission_classes([HasFullAccess])
+def device_list_view(request):
+    if not has_permission(request.user, "devices.manage"):
+        return _error(NOT_ALLOWED, status.HTTP_403_FORBIDDEN)
+
+    devices = Device.objects.filter(
+        business_id=request.user.business_id
+    ).order_by("-created_at", "-id")
+    return Response({"devices": [_device_detail(d) for d in devices]})
+
+
+@api_view(["GET"])
+@permission_classes([HasSetupOrFullAccess])
+def device_detail_view(request, device_id):
+    try:
+        target_id = uuid.UUID(device_id)
+    except ValueError:
+        return _error("The device id must be a UUID.", status.HTTP_400_BAD_REQUEST)
+
+    # A phone may always look at itself. The calling device comes from the
+    # verified token, never from anything the app sends.
+    calling_device = request.auth.device
+    looking_at_itself = calling_device is not None and calling_device.id == target_id
+
+    owner_on_full_access = (
+        request.auth.access == ACCESS_FULL
+        and has_permission(request.user, "devices.manage")
+    )
+    if not (looking_at_itself or owner_on_full_access):
+        return _error(NO_SUCH_DEVICE, status.HTTP_404_NOT_FOUND)
+
+    device = Device.objects.filter(
+        pk=target_id, business_id=request.user.business_id
+    ).first()
+    if device is None:
+        return _error(NO_SUCH_DEVICE, status.HTTP_404_NOT_FOUND)
+
+    return Response({"device": _device_detail(device)})
