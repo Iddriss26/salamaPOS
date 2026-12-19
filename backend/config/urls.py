@@ -19,7 +19,9 @@ from django.urls import path
 
 from accounts.device_views import (
     approve_device_view,
+    deactivate_device_view,
     pairing_code_view,
+    reactivate_device_view,
     register_device_view,
     reject_device_view,
 )
@@ -35,4 +37,6 @@ urlpatterns = [
     path('api/devices/<str:device_id>/pairing-code/', pairing_code_view),
     path('api/devices/<str:device_id>/approve/', approve_device_view),
     path('api/devices/<str:device_id>/reject/', reject_device_view),
+    path('api/devices/<str:device_id>/deactivate/', deactivate_device_view),
+    path('api/devices/<str:device_id>/reactivate/', reactivate_device_view),
 ]

@@ -46,6 +46,26 @@ POST /api/devices/<device_id>/reject/ (piece 2e-3)
   200  the device, now deactivated.
   400  bad device id, or the reason is missing, not text, empty or too long.
   401, 403, 404  as for approve.
+
+POST /api/devices/<device_id>/deactivate/ (piece 2e-4)
+  Full access only. The owner switches off an authorized device with their own
+  password. The reason is optional. The approving phone comes from the verified
+  token, never from the body.
+  200  the device, now deactivated. Its old tokens stop working at once.
+  400  bad device id, password missing or not text, reason not text or too long.
+  401  no valid token. 403 also covers a setup-access phone, a manager without
+       the permission, and a wrong password.
+  404  not an authorized device of this shop (one answer, also for another
+       shop's).
+  409  this is the shop's last authorized device, so it must stay on.
+  429  too many wrong passwords. Retry-After says how long to wait.
+
+POST /api/devices/<device_id>/reactivate/ (piece 2e-4)
+  Full access only. The owner switches a deactivated device back on, with their
+  own password AND a written reason. A rejected device was never authorized, so
+  it can never be reactivated.
+  200  the device, now authorized.
+  400, 401, 403, 404, 429  as for deactivate (the reason is required here).
 """
 import math
 import uuid
@@ -66,6 +86,11 @@ from accounts.device_approval import (
     approve_device,
     reject_device,
 )
+from accounts.device_lifecycle import (
+    LastAuthorizedDevice,
+    deactivate_device,
+    reactivate_device,
+)
 from accounts.device_services import (
     DeviceActorNotAllowed,
     DeviceIdTaken,
@@ -78,6 +103,8 @@ BAD_REQUEST = "Send device_id, name and platform as text."
 CANNOT_PAIR = "This device cannot be paired by you."
 APPROVE_BAD_REQUEST = "Send pairing_code and password as text."
 REJECT_BAD_REQUEST = "Send reason as text."
+PASSWORD_BAD_REQUEST = "Send password as text."
+REACTIVATE_BAD_REQUEST = "Send password and reason as text."
 
 
 def _error(message, http_status, headers=None):
@@ -227,5 +254,93 @@ def reject_device_view(request, device_id):
         return _error(str(error), status.HTTP_403_FORBIDDEN)
     except InvalidApprovalTarget as error:
         return _error(str(error), status.HTTP_404_NOT_FOUND)
+
+    return Response(_device_body(device), status=status.HTTP_200_OK)
+
+
+def _lifecycle_error(error):
+    """Turn a refusal from the device lifecycle service into an HTTP reply."""
+    if isinstance(error, ApprovalLocked):
+        wait = (error.locked_until - timezone.now()).total_seconds()
+        seconds = max(1, math.ceil(wait))
+        return _error(
+            str(error),
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={"Retry-After": str(seconds)},
+        )
+    if isinstance(error, InvalidReason):
+        return _error(str(error), status.HTTP_400_BAD_REQUEST)
+    if isinstance(error, InvalidApprovalTarget):
+        return _error(str(error), status.HTTP_404_NOT_FOUND)
+    if isinstance(error, LastAuthorizedDevice):
+        return _error(str(error), status.HTTP_409_CONFLICT)
+    # ApprovalNotAllowed and WrongPassword: 403, not 401, so the app does not
+    # think the login ran out.
+    return _error(str(error), status.HTTP_403_FORBIDDEN)
+
+
+@api_view(["POST"])
+@permission_classes([HasFullAccess])
+def deactivate_device_view(request, device_id):
+    try:
+        target_id = uuid.UUID(device_id)
+    except ValueError:
+        return _error("The device id must be a UUID.", status.HTTP_400_BAD_REQUEST)
+
+    data = request.data
+    if (
+        not isinstance(data, dict)
+        or not _is_text(data.get("password"))
+        or not data["password"]
+    ):
+        return _error(PASSWORD_BAD_REQUEST, status.HTTP_400_BAD_REQUEST)
+
+    # The person and the approving phone come from the verified token.
+    try:
+        device = deactivate_device(
+            actor=request.user,
+            approving_device=request.auth.device,
+            device_id=target_id,
+            password=data["password"],
+            reason=data.get("reason"),
+        )
+    except (
+        ApprovalLocked, ApprovalNotAllowed, WrongPassword, InvalidApprovalTarget,
+        InvalidReason, LastAuthorizedDevice,
+    ) as error:
+        return _lifecycle_error(error)
+
+    return Response(_device_body(device), status=status.HTTP_200_OK)
+
+
+@api_view(["POST"])
+@permission_classes([HasFullAccess])
+def reactivate_device_view(request, device_id):
+    try:
+        target_id = uuid.UUID(device_id)
+    except ValueError:
+        return _error("The device id must be a UUID.", status.HTTP_400_BAD_REQUEST)
+
+    data = request.data
+    if (
+        not isinstance(data, dict)
+        or not _is_text(data.get("password"), data.get("reason"))
+        or not data["password"]
+    ):
+        return _error(REACTIVATE_BAD_REQUEST, status.HTTP_400_BAD_REQUEST)
+
+    try:
+        device = reactivate_device(
+            actor=request.user,
+            approving_device=request.auth.device,
+            device_id=target_id,
+            password=data["password"],
+            reason=data["reason"],
+        )
+    except (
+        ApprovalLocked, ApprovalNotAllowed, WrongPassword, InvalidApprovalTarget,
+        InvalidReason,
+    ) as error:
+        return _lifecycle_error(error)
 
     return Response(_device_body(device), status=status.HTTP_200_OK)
