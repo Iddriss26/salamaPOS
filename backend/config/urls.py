@@ -20,15 +20,6 @@ from django.urls import path
 from accounts.device_views import (
     approve_device_view,
     deactivate_device_view,
-    pairing_code_view,
-    reactivate_device_view,
-    register_device_view,
-    reject_device_view,
-)
-
-from accounts.device_views import (
-    approve_device_view,
-    deactivate_device_view,
     device_detail_view,
     device_list_view,
     pairing_code_view,
@@ -36,6 +27,7 @@ from accounts.device_views import (
     register_device_view,
     reject_device_view,
 )
+from accounts.user_views import create_user_view
 from accounts.views import login_view, logout_view
 from core.views import ping
 
@@ -44,6 +36,7 @@ urlpatterns = [
     path('api/ping/', ping),
     path('api/auth/login/', login_view),
     path('api/auth/logout/', logout_view),
+    path('api/users/', create_user_view),
     path('api/devices/', device_list_view),
     path('api/devices/register/', register_device_view),
     path('api/devices/<str:device_id>/pairing-code/', pairing_code_view),
